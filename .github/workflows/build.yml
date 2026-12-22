@@ -1,0 +1,27 @@
+name: Build Rajnix VPN
+on: workflow_dispatch
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - name: SDK, NDK, CMake
+        run: |
+          SM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+          yes | $SM --licenses > /dev/null || true
+          $SM "ndk;29.0.14206865" "cmake;3.22.1"
+      - name: Get OpenVPN engine
+        run: |
+          git clone https://github.com/schwabe/ics-openvpn.git ics
+          cd ics && git checkout 660901c && git submodule update --init --recursive
+      - name: Make it Rajnix VPN
+        run: pip install pillow && python3 customize.py
+      - name: Build APK
+        run: cd ics && ./gradlew :main:assembleYourvpnOvpn2Debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rajnix-vpn-apk
+          path: ics/main/build/outputs/apk/**/*.apk

@@ -394,8 +394,8 @@ sub(J + 'Repo.kt', '''        scope.launch {
             }
             val gate = async''')
 
-# --- About: Source Code card hatao, Privacy + Share + auto-reconnect ---
-sub(J + 'ui/About.kt', '// Source code AlphaPost ke blog par share hota hai (Naveed, 28 Nov)\nconst val REPO = "https://alphapost.io/blog"', '// v2: Source Code card Rajnish ke kehne par hataya gaya')
+# --- About: Source Code card Rajnish ke GitHub par, Privacy + Share + auto-reconnect ---
+sub(J + 'ui/About.kt', '// Source code AlphaPost ke blog par share hota hai (Naveed, 28 Nov)\nconst val REPO = "https://alphapost.io/blog"', '// Rajnix VPN ka source code Rajnish ke apne GitHub par\nconst val REPO = "https://github.com/rajnishsakh253332-sudo/rajnix-vpn"')
 sub(J + 'ui/About.kt', 'fun AboutScreen(version: String, onBack: () -> Unit, open: (String) -> Unit, openVpnSettings: () -> Unit) {',
     'fun AboutScreen(version: String, onBack: () -> Unit, open: (String) -> Unit, openVpnSettings: () -> Unit, share: () -> Unit) {')
 sub(J + 'ui/About.kt', 'var auto by remember { mutableStateOf(Prefs.autoConnect) }',
@@ -413,7 +413,9 @@ sub(J + 'ui/About.kt', '''        Head(tr("Open source"))
         Spacer(Modifier.height(8.dp))
         Note("App sirf VPN permission mangta hai. Always-on aur kill switch ke liye upar Connection wala option use karein.")
         Head(tr("Share app"))
-        Row1(I.BOLT, C.green2, tr("Share app"), "WhatsApp par doston ko Rajnix VPN bhejo", share)''')
+        Row1(I.BOLT, C.green2, tr("Share app"), "WhatsApp par doston ko Rajnix VPN bhejo", share)
+        Head(tr("Open source"))
+        Row1(I.CODE, C.gold2, tr("Source code"), "Rajnix VPN ka source code mere GitHub par hai. Free under GPL. Built on OpenVPN for Android and WireGuard.", { open(REPO) })''')
 
 # --- MainActivity: glass tab nav, share, auto-reconnect ---
 sub(J + 'MainActivity.kt', 'import androidx.compose.ui.Modifier',

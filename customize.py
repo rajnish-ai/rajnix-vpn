@@ -499,3 +499,66 @@ sub(J + 'ui/Servers.kt', '''            if (list.loading && list.servers.size <=
 write(J + 'ui/V2.kt', V2_KT)
 print('Rajnix VPN v2 ready')
 
+
+# ================= Rajnix VPN v3 (24 Dec 2026) =================
+# Rajnish: sare problem fix + secure. Ads abhi nahi.
+sub('main/build.gradle.kts', 'versionCode = 2\n            versionName = "2.0.0"', 'versionCode = 3\n            versionName = "3.0.0"')
+
+# --- Dead server yaad rakho: band server dobara pehle nahi aayega ---
+sub(J + 'Model.kt', '''    var autoReconnect: Boolean
+        get() = p.getBoolean("reconnect", false)
+        set(v) { p.edit().putBoolean("reconnect", v).apply() }''', '''    var autoReconnect: Boolean
+        get() = p.getBoolean("reconnect", false)
+        set(v) { p.edit().putBoolean("reconnect", v).apply() }
+    // v3: jo server jawab na de, use 6 ghante ke liye peeche rakho
+    fun markDead(id: String) {
+        val now = System.currentTimeMillis()
+        val keep = p.getStringSet("dead", emptySet()).orEmpty()
+            .filter { (it.substringAfterLast('@').toLongOrNull() ?: 0) > now - 6 * 3600_000 }
+            .filter { it.substringBeforeLast('@') != id }
+        p.edit().putStringSet("dead", (keep + "$id@$now").toSet()).apply()
+    }
+    fun isDead(id: String): Boolean {
+        val now = System.currentTimeMillis()
+        return p.getStringSet("dead", emptySet()).orEmpty().any {
+            it.substringBeforeLast('@') == id && (it.substringAfterLast('@').toLongOrNull() ?: 0) > now - 6 * 3600_000
+        }
+    }''')
+
+# --- Backups: same country, phir best dusra, aakhir me WARP hamesha ---
+sub(J + 'Repo.kt', '''    fun backupsFor(s: Server): List<Server> = when (s.source) {
+        Source.VPNGATE -> state.value.servers.filter { it.source == Source.VPNGATE && it.cc == s.cc && it.id != s.id }.sortedByDescending { it.score }
+        Source.VPNBOOK -> state.value.servers.filter { it.source == Source.VPNBOOK && it.cc == s.cc && it.id != s.id }
+        else -> emptyList()
+    }''', '''    fun backupsFor(s: Server): List<Server> {
+        if (s.source == Source.WARP || s.source == Source.MINE) return emptyList()
+        val all = state.value.servers.filter { it.id != s.id && !Prefs.isDead(it.id) }
+        val same = all.filter { it.source == s.source && it.cc == s.cc }.sortedByDescending { it.score }
+        val other = all.filter { it.source == Source.VPNGATE && it.cc != s.cc }.sortedByDescending { it.score }
+        return (same + other).distinctBy { it.id }.take(4) + Sources.WARP_SERVER
+    }''')
+sub(J + 'Repo.kt', 'val pool = list.filter { it.source == Source.VPNGATE && (cc == null || it.cc == cc) }',
+    'val pool = list.filter { it.source == Source.VPNGATE && (cc == null || it.cc == cc) && !Prefs.isDead(it.id) }')
+
+# --- Engine: lambi chain, WARP aakhri sahara, band server mark, saaf message ---
+sub(J + 'Engine.kt', 'val chain = listOf(first) + if (Prefs.smart) backups.take(2) else emptyList()',
+    'val chain = (listOf(first) + if (Prefs.smart) backups.take(5) else listOf(Sources.WARP_SERVER)).distinctBy { it.id }')
+sub(J + 'Engine.kt', 'msg = if (i == 0) "Connecting" else "Trying ${s.name}"',
+    'msg = if (i == 0) "Connecting" else "Server band tha, dusra try kar rahe hain: ${s.country}"')
+sub(J + 'Engine.kt', 'while (isActive && System.currentTimeMillis() - t0 < 25_000) {',
+    'while (isActive && System.currentTimeMillis() - t0 < 20_000) {')
+sub(J + 'Engine.kt', '''            if (ui.value.phase != Phase.ON) {
+                stopAll()
+                ui.update { it.copy(phase = Phase.ERROR, msg = "This server did not answer. Pick another one, or try WARP.") }
+            }''', '''            if (ui.value.phase != Phase.ON) {
+                stopAll()
+                chain.forEach { if (it.source != Source.WARP) Prefs.markDead(it.id) }
+                ui.update { it.copy(phase = Phase.ERROR, msg = "Server jawab nahi de raha. Dusra server chunein, ya WARP try karein.") }
+            }''')
+sub(J + 'Engine.kt', 'ui.update { it.copy(phase = Phase.ERROR, msg = "The server did not accept the login. Try another server.") }',
+    'ui.update { it.copy(phase = Phase.ERROR, msg = "Server ne login nahi liya, dusra server try hoga.") }')
+
+# --- Secure: VPN Gate list HTTPS se (pehle HTTP tha) ---
+sub(J + 'Sources.kt', 'http("http://www.vpngate.net/api/iphone/"', 'http("https://www.vpngate.net/api/iphone/"')
+
+print('Rajnix VPN v3 ready')

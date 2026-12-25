@@ -562,3 +562,252 @@ sub(J + 'Engine.kt', 'ui.update { it.copy(phase = Phase.ERROR, msg = "The server
 sub(J + 'Sources.kt', 'http("http://www.vpngate.net/api/iphone/"', 'http("https://www.vpngate.net/api/iphone/"')
 
 print('Rajnix VPN v3 ready')
+
+
+# ================= Rajnix VPN v4 (25 Dec 2026) =================
+# Rajnish: pura working upgrade, latest features. Ads abhi bhi NAHI.
+# Real: recent servers, secure DNS toggle, UPI split tunneling, fastest
+# badge + smart sorting, session stats, fastest quick connect, upload
+# speed test. Kill switch Android system setting hai (guide row pehle se).
+sub('main/build.gradle.kts', 'versionCode = 3\n            versionName = "3.0.0"', 'versionCode = 4\n            versionName = "4.0.0"')
+
+# Source Code link naya GitHub username par
+sub(J + 'ui/About.kt', 'https://github.com/rajnishsakh253332-sudo/rajnix-vpn', 'https://github.com/rajnish-ai/rajnix-vpn')
+
+# --- Prefs: secure DNS, UPI split, recent servers ---
+sub(J + 'Model.kt', '''    fun isDead(id: String): Boolean {
+        val now = System.currentTimeMillis()
+        return p.getStringSet("dead", emptySet()).orEmpty().any {
+            it.substringBeforeLast('@') == id && (it.substringAfterLast('@').toLongOrNull() ?: 0) > now - 6 * 3600_000
+        }
+    }
+}''', '''    fun isDead(id: String): Boolean {
+        val now = System.currentTimeMillis()
+        return p.getStringSet("dead", emptySet()).orEmpty().any {
+            it.substringBeforeLast('@') == id && (it.substringAfterLast('@').toLongOrNull() ?: 0) > now - 6 * 3600_000
+        }
+    }
+    // v4: secure DNS (Cloudflare 1.1.1.1), default ON
+    var secureDns: Boolean
+        get() = p.getBoolean("secureDns", true)
+        set(v) { p.edit().putBoolean("secureDns", v).apply() }
+    // v4: split tunneling — UPI apps VPN se bahar, default OFF
+    var splitUpi: Boolean
+        get() = p.getBoolean("splitUpi", false)
+        set(v) { p.edit().putBoolean("splitUpi", v).apply() }
+    val upiApps = listOf(
+        "com.google.android.apps.nbu.paisa.user", // Google Pay
+        "com.phonepe.app",                        // PhonePe
+        "net.one97.paytm",                        // Paytm
+        "in.org.npci.upiapp",                     // BHIM
+    )
+    // v4: recent servers, sabse naya pehle, zyada se zyada 5
+    val recent: List<String>
+        get() = p.getString("recent", "").orEmpty().split('\\n').filter { it.isNotBlank() }
+    fun addRecent(id: String) {
+        val next = (listOf(id) + recent.filter { it != id }).take(5)
+        p.edit().putString("recent", next.joinToString("\\n")).apply()
+    }
+}''')
+
+# --- Engine: recent yaad rakho, secure DNS, UPI split ---
+sub(J + 'Engine.kt', 'ui.update { it.copy(phase = Phase.ON, server = srv, msg = "Connected", since = System.currentTimeMillis()) }',
+    'ui.update { it.copy(phase = Phase.ON, server = srv, msg = "Connected", since = System.currentTimeMillis()) }\n                    srv?.let { Prefs.addRecent(it.id) }')
+sub(J + 'Engine.kt', 'vp.mName = "Rajnix VPN · ${s.name}"',
+    '''vp.mName = "Rajnix VPN · ${s.name}"
+        if (Prefs.secureDns) { vp.mOverrideDNS = true; vp.mDNS1 = "1.1.1.1"; vp.mDNS2 = "1.0.0.1" }
+        if (Prefs.splitUpi) { vp.mAllowedAppsVpnAreDisallowed = true; vp.mAllowedAppsVpn.addAll(Prefs.upiApps) }''')
+sub(J + 'Engine.kt', 'val text = if (s.source == Source.WARP) Sources.warpConfig() else s.config ?: error("No config")',
+    '''var text = if (s.source == Source.WARP) Sources.warpConfig() else s.config ?: error("No config")
+        if (Prefs.splitUpi && !text.contains("ExcludedApplications")) {
+            text = text.replaceFirst("[Interface]", "[Interface]\\nExcludedApplications = " + Prefs.upiApps.joinToString(", "))
+        }''')
+sub(J + 'Engine.kt', 'ui.update { it.copy(phase = Phase.ON, server = s, msg = "Connected", since = System.currentTimeMillis()) }',
+    'ui.update { it.copy(phase = Phase.ON, server = s, msg = "Connected", since = System.currentTimeMillis()) }\n        Prefs.addRecent(s.id)')
+
+# --- Servers: smart sorting (pasandida, band server peeche, score upar) + Fastest badge ---
+sub(J + 'ui/Servers.kt', '.sortedWith(compareByDescending<Server> { it.id in favs }.thenBy { it.source.ordinal })',
+    '.sortedWith(compareByDescending<Server> { it.id in favs }.thenBy { Prefs.isDead(it.id) }.thenBy { it.source.ordinal }.thenByDescending { it.score })')
+sub(J + 'ui/Servers.kt', '    val shown = remember(list.servers, tab, q, favs) {',
+    '''    val fastestId = remember(list.servers) {
+        list.servers.filter { it.source == Source.VPNGATE && !Prefs.isDead(it.id) }.maxByOrNull { it.score }?.id
+    }
+    val shown = remember(list.servers, tab, q, favs) {''')
+sub(J + 'ui/Servers.kt', '                ServerRow(s, s.id == current, s.id in favs,',
+    '                ServerRow(s, s.id == current, s.id in favs, s.id == fastestId,')
+sub(J + 'ui/Servers.kt', 'private fun ServerRow(s: Server, on: Boolean, fav: Boolean, onPick: () -> Unit, onFav: () -> Unit, onDelete: (() -> Unit)?) {',
+    'private fun ServerRow(s: Server, on: Boolean, fav: Boolean, fastest: Boolean, onPick: () -> Unit, onFav: () -> Unit, onDelete: (() -> Unit)?) {')
+sub(J + 'ui/Servers.kt', '                Text(s.country, color = C.ink, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)',
+    '''                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(s.country, color = C.ink, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (fastest) { Spacer(Modifier.width(6.dp)); Pill("⚡ Fastest", C.gold2) }
+                    if (Prefs.isDead(s.id)) { Spacer(Modifier.width(6.dp)); Pill("Band tha", C.red2) }
+                }''')
+
+# --- Home: v4 cards (session stats, fastest connect, recent) ---
+sub(J + 'ui/Home.kt', '        SpeedTestCard(st.phase == Phase.ON)',
+    '        SpeedTestCard(st.phase == Phase.ON)\n        V4HomeCards(st, list.servers, onQuick)')
+
+# --- About: secure DNS + UPI split toggle, kill switch guide saaf ---
+sub(J + 'ui/About.kt', '    var recon by remember { mutableStateOf(Prefs.autoReconnect) }',
+    '''    var recon by remember { mutableStateOf(Prefs.autoReconnect) }
+    var dns by remember { mutableStateOf(Prefs.secureDns) }
+    var split by remember { mutableStateOf(Prefs.splitUpi) }''')
+sub(J + 'ui/About.kt', '        Row1(I.LOCK, C.green2, tr("Always on and kill switch"), "Open Android VPN settings, pick Rajnix VPN, turn on Always on and Block connections without VPN", openVpnSettings)',
+    '''        Toggle("Secure DNS (1.1.1.1)", "DNS leak rokne ke liye Cloudflare DNS use hoga. WARP par pehle se hai. Agle connect se lagu.", dns) { dns = it; Prefs.secureDns = it }
+        Spacer(Modifier.height(10.dp))
+        Toggle("UPI apps VPN se bahar", "Split tunneling: Google Pay, PhonePe, Paytm, BHIM seedha internet use karenge. Agle connect se lagu.", split) { split = it; Prefs.splitUpi = it }
+        Spacer(Modifier.height(10.dp))
+        Row1(I.LOCK, C.green2, tr("Always on and kill switch"), "Android settings khulegi: Rajnix VPN chuno, Always-on aur Block connections without VPN ON karo. VPN toote to internet ruk jayega, IP leak nahi hoga.", openVpnSettings)''')
+
+# --- Speed test: download ke saath upload bhi ---
+sub(J + 'ui/V2.kt', '''                        val secs = (System.currentTimeMillis() - start).coerceAtLeast(1) / 1000.0
+                        String.format("%.1f Mbps", total * 8 / secs / 1_000_000)''',
+    '''                        val secs = (System.currentTimeMillis() - start).coerceAtLeast(1) / 1000.0
+                        val down = total * 8 / secs / 1_000_000
+                        val up = try {
+                            val uc = URL("https://speed.cloudflare.com/__up").openConnection() as HttpURLConnection
+                            uc.requestMethod = "POST"; uc.doOutput = true
+                            uc.connectTimeout = 15000; uc.readTimeout = 30000
+                            val payload = ByteArray(2_000_000)
+                            val us = System.currentTimeMillis()
+                            uc.outputStream.use { it.write(payload) }
+                            uc.responseCode
+                            val usecs = (System.currentTimeMillis() - us).coerceAtLeast(1) / 1000.0
+                            uc.disconnect()
+                            payload.size * 8 / usecs / 1_000_000
+                        } catch (e: Exception) { 0.0 }
+                        if (up > 0) String.format("⬇ %.1f  ⬆ %.1f Mbps", down, up) else String.format("%.1f Mbps", down)''')
+
+# --- V4 UI file: session stats, fastest quick connect, recent servers ---
+V4_KT = '''
+package com.yourvpn.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.yourvpn.app.Kind
+import com.yourvpn.app.Phase
+import com.yourvpn.app.Prefs
+import com.yourvpn.app.Server
+import com.yourvpn.app.Source
+import com.yourvpn.app.VpnUi
+import com.yourvpn.app.bytesText
+
+// v4: home par session stats, fastest quick connect aur recent servers
+@Composable
+fun V4HomeCards(st: VpnUi, servers: List<Server>, onQuick: (Server) -> Unit) {
+    // Connected ho to session ki jaankari
+    if (st.phase == Phase.ON) {
+        val s = st.server
+        if (s != null) {
+            Spacer(Modifier.height(12.dp))
+            Slab(Modifier.fillMaxWidth(), border = C.green2.copy(alpha = .45f)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Ico(I.SHIELD, C.green2, 20.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Session chal raha hai", color = C.ink, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                        Spacer(Modifier.weight(1f))
+                        Pill(if (s.kind == Kind.WIREGUARD) "WireGuard" else "OpenVPN", C.green2)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        listOfNotNull(
+                            s.country,
+                            s.name.takeIf { s.source != Source.WARP },
+                            if (s.ping > 0) "${s.ping} ms ping" else null,
+                        ).joinToString("  ·  "),
+                        color = C.mute, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Total data ${bytesText(st.rx + st.tx)}  ·  ⬇ ${bytesText(st.rx)}  ·  ⬆ ${bytesText(st.tx)}",
+                        color = C.ink2, fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
+                    )
+                    if (st.ip.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "IP ${st.ip}" + if (st.ipWhere.isNotEmpty()) "  ·  ${st.ipWhere}" else "",
+                            color = C.mute, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Band ho to ek tap me sabse tez server
+    if (st.phase == Phase.OFF || st.phase == Phase.ERROR) {
+        val fastest = servers.filter { it.source == Source.VPNGATE && !Prefs.isDead(it.id) }.maxByOrNull { it.score }
+            ?: servers.firstOrNull { it.source == Source.WARP }
+        if (fastest != null) {
+            Spacer(Modifier.height(12.dp))
+            Slab(Modifier.fillMaxWidth(), border = C.gold2.copy(alpha = .55f), onClick = { onQuick(fastest) }) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Ico(I.BOLT, C.gold2, 22.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("⚡ Fastest server se connect", color = C.ink, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                        Text(
+                            listOfNotNull(
+                                fastest.country,
+                                fastest.name.takeIf { fastest.source != Source.WARP },
+                                if (fastest.ping > 0) "${fastest.ping} ms" else null,
+                            ).joinToString("  ·  "),
+                            color = C.mute, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text("Connect", color = C.gold2, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                }
+            }
+        }
+    }
+
+    // Haal me use kiye server
+    val recent = Prefs.recent.mapNotNull { id -> servers.firstOrNull { it.id == id } }.take(4)
+    if (recent.isNotEmpty()) {
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Ico(I.CLOCK, C.mute, 15.dp)
+            Spacer(Modifier.width(6.dp))
+            Text("Recent servers", color = C.ink2, fontSize = 13.sp, fontWeight = FontWeight.Black)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            recent.forEach { q ->
+                Slab(Modifier.weight(1f), radius = 16.dp, depth = 5.dp, onClick = { onQuick(q) }) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        ServerFlag(q, 34.dp)
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            if (q.source == Source.WARP) "WARP" else q.cc.ifEmpty { q.country.take(2).uppercase() },
+                            color = C.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Black, maxLines = 1,
+                        )
+                        if (q.ping > 0) Text("${q.ping} ms", color = C.mute, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            repeat(4 - recent.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+'''
+write(J + 'ui/V4.kt', V4_KT)
+print('Rajnix VPN v4 ready')
